@@ -34,14 +34,24 @@ export interface AdminDashboardData {
   message: string;
   role: string;
   stats: { totalUsers: number; adminCount: number; userCount: number };
-  recentUsers: { id: number; first_name: string; last_name: string; email: string; role: string; created_at: string }[];
+  recentUsers: {
+    id: number;
+    first_name: string;
+    last_name: string;
+    email: string;
+    role: string;
+    created_at: string;
+  }[];
 }
 
 export async function fetchAdminDashboard(): Promise<AdminDashboardData> {
-  const res = await fetch(`${API_BASE}/admin/dashboard`, { headers: adminHeaders() });
+  const res = await fetch(`${API_BASE}/admin/dashboard`, {
+    headers: adminHeaders(),
+  });
   const data = await res.json();
   if (res.status === 403) throw new Error("Access denied.");
-  if (!res.ok) throw new Error((data as ApiError).error || "Failed to load dashboard.");
+  if (!res.ok)
+    throw new Error((data as ApiError).error || "Failed to load dashboard.");
   return data as AdminDashboardData;
 }
 
@@ -53,15 +63,47 @@ export interface AdminUserRow {
   phone_number: string;
   role: string;
   profile_photo_path: string | null;
+  can_post: boolean;
   created_at: string;
 }
 
 export async function fetchAdminUsers(): Promise<AdminUserRow[]> {
-  const res = await fetch(`${API_BASE}/admin/users`, { headers: adminHeaders() });
+  const res = await fetch(`${API_BASE}/admin/users`, {
+    headers: adminHeaders(),
+  });
   const data = await res.json();
   if (res.status === 403) throw new Error("Access denied.");
-  if (!res.ok) throw new Error((data as ApiError).error || "Failed to load users.");
+  if (!res.ok)
+    throw new Error((data as ApiError).error || "Failed to load users.");
   return Array.isArray(data) ? data : [];
+}
+
+export async function updateUserCanPost(
+  userId: number,
+  canPost: boolean,
+): Promise<void> {
+  const res = await fetch(`${API_BASE}/admin/users/${userId}/can-post`, {
+    method: "PUT",
+    headers: { ...adminHeaders(), "Content-Type": "application/json" },
+    body: JSON.stringify({ can_post: canPost }),
+  });
+  if (res.status === 403) throw new Error("Access denied.");
+  if (!res.ok) {
+    const data = await res.json();
+    throw new Error((data as ApiError).error || "Failed to update user.");
+  }
+}
+
+export async function deleteUser(userId: number): Promise<void> {
+  const res = await fetch(`${API_BASE}/admin/users/${userId}`, {
+    method: "DELETE",
+    headers: adminHeaders(),
+  });
+  if (res.status === 403) throw new Error("Access denied.");
+  if (!res.ok) {
+    const data = await res.json();
+    throw new Error((data as ApiError).error || "Failed to delete user.");
+  }
 }
 
 export interface LoginResponse {
@@ -82,7 +124,10 @@ export interface ApiError {
   error: string;
 }
 
-export async function loginUser(email: string, password: string): Promise<LoginResponse> {
+export async function loginUser(
+  email: string,
+  password: string,
+): Promise<LoginResponse> {
   const res = await fetch(`${API_BASE}/login`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -94,13 +139,16 @@ export async function loginUser(email: string, password: string): Promise<LoginR
   return data as LoginResponse;
 }
 
-export async function registerUser(formData: FormData): Promise<RegisterResponse> {
+export async function registerUser(
+  formData: FormData,
+): Promise<RegisterResponse> {
   const res = await fetch(`${API_BASE}/register`, {
     method: "POST",
     body: formData,
   });
 
   const data = await res.json();
-  if (!res.ok) throw new Error((data as ApiError).error || "Registration failed");
+  if (!res.ok)
+    throw new Error((data as ApiError).error || "Registration failed");
   return data as RegisterResponse;
 }

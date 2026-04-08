@@ -1,4 +1,5 @@
 import { MessageSquare, ChevronDown } from "lucide-react";
+import { Link } from "react-router-dom";
 
 interface SubForum {
   name: string;
@@ -58,10 +59,15 @@ const ForumCategory = ({ title, isPrivate, items }: ForumCategoryProps) => {
               {/* Content */}
               <div className="flex-1 min-w-0">
                 <div className="flex items-center gap-2 flex-wrap">
-                  <a href="#" className="forum-link font-medium text-sm hover:underline">
+                  <Link
+                    to={`/category/${item.id}`}
+                    className="forum-link font-medium text-sm hover:underline"
+                  >
                     {item.name}
-                  </a>
-                  {item.isPrivate && <span className="private-badge">Private</span>}
+                  </Link>
+                  {item.isPrivate && (
+                    <span className="private-badge">Private</span>
+                  )}
                 </div>
                 {item.subForums && item.subForums.length > 0 && (
                   <div className="flex items-center gap-1 mt-1 text-xs text-muted-foreground">
@@ -77,13 +83,17 @@ const ForumCategory = ({ title, isPrivate, items }: ForumCategoryProps) => {
                   <div className="text-center min-w-[60px]">
                     <div className="text-muted-foreground">Threads</div>
                     <div className="text-foreground font-medium">
-                      {item.threads !== undefined ? formatNumber(item.threads) : "-"}
+                      {item.threads !== undefined
+                        ? formatNumber(item.threads)
+                        : "-"}
                     </div>
                   </div>
                   <div className="text-center min-w-[60px]">
                     <div className="text-muted-foreground">Messages</div>
                     <div className="text-foreground font-medium">
-                      {item.messages !== undefined ? formatNumber(item.messages) : "-"}
+                      {item.messages !== undefined
+                        ? formatNumber(item.messages)
+                        : "-"}
                     </div>
                   </div>
                 </div>
@@ -110,11 +120,15 @@ const ForumCategory = ({ title, isPrivate, items }: ForumCategoryProps) => {
                     <div className="w-full h-full bg-gradient-to-br from-primary/30 to-accent/30" />
                   </div>
                   <div className="text-xs min-w-0">
-                    <a href="#" className="forum-link line-clamp-1 hover:underline">
+                    <a
+                      href="#"
+                      className="forum-link line-clamp-1 hover:underline"
+                    >
                       {item.lastPost.title}
                     </a>
                     <div className="text-muted-foreground">
-                      {item.lastPost.time} · <span className="forum-link">{item.lastPost.author}</span>
+                      {item.lastPost.time} ·{" "}
+                      <span className="forum-link">{item.lastPost.author}</span>
                     </div>
                   </div>
                 </div>

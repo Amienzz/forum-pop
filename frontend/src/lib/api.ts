@@ -1,4 +1,5 @@
-const API_BASE = (import.meta as any).env?.VITE_API_URL || "http://localhost:3000/api";
+const API_BASE =
+  (import.meta as any).env?.VITE_API_URL || "http://localhost:3000/api";
 
 export interface StoredUser {
   id: number;
@@ -25,12 +26,19 @@ export interface AdminDashboardData {
   message: string;
   role: string;
   stats: { totalUsers: number; adminCount: number; userCount: number };
-  recentUsers: { id: number; first_name: string; last_name: string; email: string; role: string; created_at: string }[];
+  recentUsers: {
+    id: number;
+    first_name: string;
+    last_name: string;
+    email: string;
+    role: string;
+    created_at: string;
+  }[];
 }
 
 export async function fetchAdminDashboard(): Promise<AdminDashboardData> {
   const res = await fetch(`${API_BASE}/admin/dashboard`, {
-    credentials: 'include' // Send HttpOnly cookies with request
+    credentials: "include", // Send HttpOnly cookies with request
   });
 
   // Check status before parsing
@@ -38,7 +46,9 @@ export async function fetchAdminDashboard(): Promise<AdminDashboardData> {
     const contentType = res.headers.get("content-type");
     if (contentType?.includes("application/json")) {
       const data = await res.json();
-      throw new Error((data as { error?: string })?.error || "Failed to load dashboard.");
+      throw new Error(
+        (data as { error?: string })?.error || "Failed to load dashboard.",
+      );
     }
     if (res.status === 401) throw new Error("Unauthorized. Please log in.");
     if (res.status === 403) throw new Error("Access denied. Admin only.");
@@ -57,12 +67,13 @@ export interface AdminUserRow {
   phone_number: string;
   role: string;
   profile_photo_path: string | null;
+  can_post: boolean;
   created_at: string;
 }
 
 export async function fetchAdminUsers(): Promise<AdminUserRow[]> {
   const res = await fetch(`${API_BASE}/admin/users`, {
-    credentials: 'include' // Send HttpOnly cookies with request
+    credentials: "include", // Send HttpOnly cookies with request
   });
 
   // Check status before parsing
@@ -70,7 +81,9 @@ export async function fetchAdminUsers(): Promise<AdminUserRow[]> {
     const contentType = res.headers.get("content-type");
     if (contentType?.includes("application/json")) {
       const data = await res.json();
-      throw new Error((data as { error?: string })?.error || "Failed to load users.");
+      throw new Error(
+        (data as { error?: string })?.error || "Failed to load users.",
+      );
     }
     if (res.status === 401) throw new Error("Unauthorized. Please log in.");
     if (res.status === 403) throw new Error("Access denied. Admin only.");
@@ -79,4 +92,118 @@ export async function fetchAdminUsers(): Promise<AdminUserRow[]> {
 
   const data = await res.json();
   return Array.isArray(data) ? data : [];
+}
+
+export async function updateUserCanPost(
+  userId: number,
+  canPost: boolean,
+): Promise<void> {
+  const res = await fetch(`${API_BASE}/admin/users/${userId}/can-post`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    credentials: "include",
+    body: JSON.stringify({ can_post: canPost }),
+  });
+
+  if (!res.ok) {
+    const contentType = res.headers.get("content-type");
+    if (contentType?.includes("application/json")) {
+      const data = await res.json();
+      throw new Error(
+        (data as { error?: string })?.error || "Failed to update user.",
+      );
+    }
+    if (res.status === 401) throw new Error("Unauthorized. Please log in.");
+    if (res.status === 403) throw new Error("Access denied. Admin only.");
+    throw new Error(`Request failed with status ${res.status}`);
+  }
+}
+
+export async function deleteUser(userId: number): Promise<void> {
+  const res = await fetch(`${API_BASE}/admin/users/${userId}`, {
+    method: "DELETE",
+    credentials: "include",
+  });
+
+  if (!res.ok) {
+    const contentType = res.headers.get("content-type");
+    if (contentType?.includes("application/json")) {
+      const data = await res.json();
+      throw new Error(
+        (data as { error?: string })?.error || "Failed to delete user.",
+      );
+    }
+    if (res.status === 401) throw new Error("Unauthorized. Please log in.");
+    if (res.status === 403) throw new Error("Access denied. Admin only.");
+    throw new Error(`Request failed with status ${res.status}`);
+  }
+}
+
+// ─── Categories & Posts ───────────────────────────────────────────────────────
+
+export interface Category {
+  id: number;
+  name: string;
+  description: string | null;
+  display_order: number;
+}
+
+export interface PostRow {
+  id: number;
+  title: string;
+  content: string;
+  views: number;
+  is_pinned: boolean;
+  is_locked: boolean;
+  created_at: string;
+  updated_at: string;
+  author_id: number;
+  author_first_name: string;
+  author_last_name: string;
+  author_photo: string | null;
+}
+
+export interface CategoryPostsResponse {
+  category: Category;
+  posts: PostRow[];
+}
+
+export async function fetchCategories(): Promise<Category[]> {
+  const res = await fetch(`${API_BASE}/categories`, {
+    credentials: "include",
+  });
+  if (!res.ok) throw new Error("Failed to load categories.");
+  const data = await res.json();
+  return Array.isArray(data) ? data : [];
+}
+
+export async function fetchCategoryPosts(
+  categoryId: number,
+): Promise<CategoryPostsResponse> {
+  const res = await fetch(`${API_BASE}/categories/${categoryId}/posts`, {
+    credentials: "include",
+  });
+  if (res.status === 404) throw new Error("Category not found.");
+  if (!res.ok) throw new Error("Failed to load posts.");
+  return (await res.json()) as CategoryPostsResponse;
+}
+
+export async function createPost(
+  categoryId: number,
+  title: string,
+  content: string,
+): Promise<{ success: boolean; postId: number | null }> {
+  const res = await fetch(`${API_BASE}/posts`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    credentials: "include",
+    body: JSON.stringify({ category_id: categoryId, title, content }),
+  });
+  if (!res.ok) {
+    const data = await res.json();
+    throw new Error(
+      (data as { error?: string })?.error || "Failed to create post.",
+    );
+  }
+  return res.json();
 }
