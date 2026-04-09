@@ -91,7 +91,8 @@ const Login = () => {
         navigate("/");
         window.location.reload();
       } else {
-        setError(result.error || "Login failed");
+        const errorMsg = result.detail ? `${result.error} \n(Detail: ${result.detail})` : result.error || "Login failed";
+        setError(errorMsg);
       }
     } catch (err) {
       console.error("Login error:", err);

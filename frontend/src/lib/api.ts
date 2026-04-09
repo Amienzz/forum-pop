@@ -1,5 +1,5 @@
 const API_BASE =
-  (import.meta as any).env?.VITE_API_URL || "http://localhost:3000/api";
+  (import.meta as any).env?.VITE_API_URL || "https://localhost:3000/api";
 
 export interface StoredUser {
   id: number;
@@ -47,7 +47,9 @@ export async function fetchAdminDashboard(): Promise<AdminDashboardData> {
     if (contentType?.includes("application/json")) {
       const data = await res.json();
       throw new Error(
-        (data as { error?: string })?.error || "Failed to load dashboard.",
+        ((data as any)?.detail 
+          ? `${(data as any).error} (Detail: ${(data as any).detail})` 
+          : (data as any)?.error) || "Failed to load dashboard."
       );
     }
     if (res.status === 401) throw new Error("Unauthorized. Please log in.");
@@ -82,7 +84,9 @@ export async function fetchAdminUsers(): Promise<AdminUserRow[]> {
     if (contentType?.includes("application/json")) {
       const data = await res.json();
       throw new Error(
-        (data as { error?: string })?.error || "Failed to load users.",
+        ((data as any)?.detail 
+          ? `${(data as any).error} (Detail: ${(data as any).detail})` 
+          : (data as any)?.error) || "Failed to load users."
       );
     }
     if (res.status === 401) throw new Error("Unauthorized. Please log in.");
@@ -110,7 +114,9 @@ export async function updateUserCanPost(
     if (contentType?.includes("application/json")) {
       const data = await res.json();
       throw new Error(
-        (data as { error?: string })?.error || "Failed to update user.",
+        ((data as any)?.detail 
+          ? `${(data as any).error} (Detail: ${(data as any).detail})` 
+          : (data as any)?.error) || "Failed to update user."
       );
     }
     if (res.status === 401) throw new Error("Unauthorized. Please log in.");
@@ -130,7 +136,9 @@ export async function deleteUser(userId: number): Promise<void> {
     if (contentType?.includes("application/json")) {
       const data = await res.json();
       throw new Error(
-        (data as { error?: string })?.error || "Failed to delete user.",
+        ((data as any)?.detail 
+          ? `${(data as any).error} (Detail: ${(data as any).detail})` 
+          : (data as any)?.error) || "Failed to delete user."
       );
     }
     if (res.status === 401) throw new Error("Unauthorized. Please log in.");
@@ -139,57 +147,74 @@ export async function deleteUser(userId: number): Promise<void> {
   }
 }
 
-// ─── Categories & Posts ───────────────────────────────────────────────────────
-
-export interface Category {
-  id: number;
-  name: string;
-  description: string | null;
-  display_order: number;
+export async function updateUserRole(userId: number, role: string): Promise<void> {
+  const res = await fetch(`${API_BASE}/admin/users/${userId}/role`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    credentials: "include",
+    body: JSON.stringify({ role }),
+  });
+  if (!res.ok) throw new Error("Failed to update user role");
 }
 
-export interface PostRow {
-  id: number;
-  title: string;
-  content: string;
-  views: number;
-  is_pinned: boolean;
-  is_locked: boolean;
-  created_at: string;
-  updated_at: string;
-  author_id: number;
-  author_first_name: string;
-  author_last_name: string;
-  author_photo: string | null;
-}
-
-export interface CategoryPostsResponse {
-  category: Category;
-  posts: PostRow[];
-}
-
-export async function fetchCategories(): Promise<Category[]> {
-  const res = await fetch(`${API_BASE}/categories`, {
+export async function adminDeletePost(postId: number): Promise<void> {
+  const res = await fetch(`${API_BASE}/admin/posts/${postId}`, {
+    method: "DELETE",
     credentials: "include",
   });
-  if (!res.ok) throw new Error("Failed to load categories.");
+  if (!res.ok) throw new Error("Failed to delete post.");
+}
+
+export interface ActionLog {
+  id: number;
+  user_id: number | null;
+  user_email: string | null;
+  action: string;
+  detail: string | null;
+  ip_address: string | null;
+  created_at: string;
+}
+
+export async function fetchAdminLogs(): Promise<ActionLog[]> {
+  const res = await fetch(`${API_BASE}/admin/logs`, {
+    credentials: "include",
+  });
+  if (!res.ok) throw new Error("Failed to fetch logs.");
   const data = await res.json();
   return Array.isArray(data) ? data : [];
 }
 
-export async function fetchCategoryPosts(
-  categoryId: number,
-): Promise<CategoryPostsResponse> {
-  const res = await fetch(`${API_BASE}/categories/${categoryId}/posts`, {
-    credentials: "include",
-  });
-  if (res.status === 404) throw new Error("Category not found.");
+// ─── Posts ────────────────────────────────────────────────────────────────
+
+export interface PostRow {
+  id: number;
+  user_id: number;
+  title: string;
+  content: string;
+  view_count: number;
+  like_count: number;
+  created_at: string;
+  updated_at: string;
+  first_name: string;
+  last_name: string;
+  profile_photo_path: string | null;
+}
+
+export async function fetchPosts(): Promise<PostRow[]> {
+  const res = await fetch(`${API_BASE}/posts`, { credentials: "include" });
   if (!res.ok) throw new Error("Failed to load posts.");
-  return (await res.json()) as CategoryPostsResponse;
+  const data = await res.json();
+  return Array.isArray(data) ? data : [];
+}
+
+export async function fetchPost(postId: number): Promise<PostRow> {
+  const res = await fetch(`${API_BASE}/posts/${postId}`, { credentials: "include" });
+  if (res.status === 404) throw new Error("Post not found.");
+  if (!res.ok) throw new Error("Failed to load post.");
+  return (await res.json()) as PostRow;
 }
 
 export async function createPost(
-  categoryId: number,
   title: string,
   content: string,
 ): Promise<{ success: boolean; postId: number | null }> {
@@ -197,13 +222,48 @@ export async function createPost(
     method: "POST",
     headers: { "Content-Type": "application/json" },
     credentials: "include",
-    body: JSON.stringify({ category_id: categoryId, title, content }),
+    body: JSON.stringify({ title, content }),
   });
   if (!res.ok) {
     const data = await res.json();
     throw new Error(
-      (data as { error?: string })?.error || "Failed to create post.",
+      ((data as any)?.detail 
+          ? `${(data as any).error} (Detail: ${(data as any).detail})` 
+          : (data as any)?.error) || "Failed to create post."
     );
   }
+  return res.json();
+}
+
+export async function updatePost(
+  postId: number,
+  title: string,
+  content: string,
+): Promise<{ success: boolean }> {
+  const res = await fetch(`${API_BASE}/posts/${postId}`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    credentials: "include",
+    body: JSON.stringify({ title, content }),
+  });
+  if (!res.ok) throw new Error("Failed to update post.");
+  return res.json();
+}
+
+export async function deletePost(postId: number): Promise<{ success: boolean }> {
+  const res = await fetch(`${API_BASE}/posts/${postId}`, {
+    method: "DELETE",
+    credentials: "include",
+  });
+  if (!res.ok) throw new Error("Failed to delete post.");
+  return res.json();
+}
+
+export async function likePost(postId: number): Promise<{ success: boolean }> {
+  const res = await fetch(`${API_BASE}/posts/${postId}/like`, {
+    method: "POST",
+    credentials: "include",
+  });
+  if (!res.ok) throw new Error("Failed to like post.");
   return res.json();
 }

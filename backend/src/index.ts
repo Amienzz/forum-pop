@@ -1,8 +1,10 @@
 import { Elysia, t } from "elysia";
 import { staticPlugin } from "@elysiajs/static";
+import { cors } from "@elysiajs/cors";
 import { rateLimit } from "elysia-rate-limit";
 import { SQL } from "bun";
 import jwt from "jsonwebtoken";
+import { logEvent } from "./logger";
 
 // --- Database Connection ---
 const mysql = new SQL({
@@ -108,29 +110,25 @@ function requireAuth(requiredRole?: string) {
 }
 
 const app = new Elysia()
+  .use(cors({
+    origin: true, // Reflect origin (allow all localhost variations)
+    credentials: true,
+    allowedHeaders: ['Content-Type', 'Authorization'],
+    methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS']
+  }))
   // anti-brute force, idk why its being marked as wrong but it just works trust me
   .use(rateLimit())
-  // CORS headers for frontend requests (secure configuration)
-  .onBeforeHandle(({ request, set }) => {
-    const origin = request.headers.get("origin");
-    // In development, allow localhost origins; in production, use FRONTEND_URL
-    if (
-      process.env.NODE_ENV === "development" &&
-      origin?.includes("localhost")
-    ) {
-      set.headers["Access-Control-Allow-Origin"] = origin;
-    } else {
-      const allowedOrigin = process.env.FRONTEND_URL || "http://localhost:8080";
-      set.headers["Access-Control-Allow-Origin"] = allowedOrigin;
+  .onError(({ code, error, set }) => {
+    const isDebug = process.env.DEBUG === "true";
+    if (isDebug) {
+      return { 
+        error: "An unexpected error occurred.", 
+        detail: error.message, 
+        stack: error.stack,
+        code 
+      };
     }
-    set.headers["Access-Control-Allow-Credentials"] = "true";
-    set.headers["Access-Control-Allow-Methods"] =
-      "GET, POST, PUT, DELETE, OPTIONS";
-    set.headers["Access-Control-Allow-Headers"] = "Content-Type";
-  })
-  // Handle OPTIONS requests for CORS preflight
-  .options("/*", () => {
-    return "OK";
+    return { error: "An unexpected error occurred." };
   })
   // Serve uploaded images statically but carefully
   .use(
@@ -200,8 +198,10 @@ const app = new Elysia()
           // Handle File Save (photoPath set above after validation)
 
           // Insert User
-          await mysql`INSERT INTO users (first_name, last_name, email, phone_number, password_hash, profile_photo_path)
+          const insertResult: any = await mysql`INSERT INTO users (first_name, last_name, email, phone_number, password_hash, profile_photo_path)
             VALUES (${firstName}, ${lastName}, ${email}, ${phone}, ${passHash}, ${photoPath})`;
+
+          logEvent("Auth", "User registered", insertResult?.insertId || null, { email });
 
           return { success: true, message: "User registered." };
         },
@@ -227,6 +227,7 @@ const app = new Elysia()
           const user = rows[0];
 
           if (!user) {
+            logEvent("Auth", "Failed login attempt", null, { email: body.email, reason: "User not found" });
             set.status = 401;
             return { error: "Invalid credentials" };
           }
@@ -236,9 +237,12 @@ const app = new Elysia()
             user.password_hash,
           );
           if (!isMatch) {
+            logEvent("Auth", "Failed login attempt", user.id, { email: body.email, reason: "Invalid password" });
             set.status = 401;
             return { error: "Invalid credentials" };
           }
+
+          logEvent("Auth", "User logged in", user.id, { email: user.email });
 
           // Create JWT token with user info and unique session ID
           const token = jwt.sign(
@@ -282,7 +286,20 @@ const app = new Elysia()
       )
 
       // --- 3. Logout ---
-      .post("/logout", ({ cookie, set }) => {
+      .post("/logout", async ({ cookie, set }) => {
+        let userId = null;
+        const token = cookie.token?.value;
+        if (token) {
+          try {
+            const decoded = jwt.verify(token, JWT_SECRET) as AuthPayload;
+            userId = decoded.userId;
+          } catch {}
+        }
+        
+        if (userId) {
+          logEvent("Auth", "User logged out", userId);
+        }
+        
         cookie.token.remove();
         return { success: true, message: "Logged out successfully" };
       })
@@ -396,119 +413,212 @@ const app = new Elysia()
 
         // Delete user
         await mysql`DELETE FROM users WHERE id = ${userId}`;
+        logEvent("Admin", "Deleted user", (cookie as any).auth?.userId, { deletedUserId: userId });
 
         return { success: true, message: "User deleted successfully" };
       })
 
-      // --- 8. Get all categories ---
-      .get("/categories", async ({ set }) => {
-        const categories =
-          await mysql`SELECT id, name, description, display_order FROM categories ORDER BY display_order ASC`;
-
-        set.headers["content-type"] = "application/json";
-        return Array.from(categories || []);
-      })
-
-      // --- 9. Get posts by category ---
-      .get("/categories/:id/posts", async ({ params, set }) => {
-        const categoryId = Number(params.id);
-
-        // Check category exists
-        const cats: any =
-          await mysql`SELECT id, name, description FROM categories WHERE id = ${categoryId}`;
-        if (cats.length === 0) {
-          set.status = 404;
-          return { error: "Category not found" };
-        }
-
-        const posts = await mysql`
-          SELECT
-            p.id,
-            p.title,
-            p.content,
-            p.views,
-            p.is_pinned,
-            p.is_locked,
-            p.created_at,
-            p.updated_at,
-            u.id        AS author_id,
-            u.first_name AS author_first_name,
-            u.last_name  AS author_last_name,
-            u.profile_photo_path AS author_photo
-          FROM posts p
-          JOIN users u ON p.user_id = u.id
-          WHERE p.category_id = ${categoryId}
-          ORDER BY p.is_pinned DESC, p.created_at DESC
-        `;
-
-        set.headers["content-type"] = "application/json";
-        return {
-          category: cats[0],
-          posts: Array.from(posts || []),
-        };
-      })
-
-      // --- 10. Create a post ---
-      .post(
-        "/posts",
-        async ({ body, cookie, set }) => {
-          // Must be logged in
-          const authCheck = await requireAuth()({ cookie, set });
+      // --- Admin: Toggle user role ---
+      .put(
+        "/admin/users/:id/role",
+        async ({ params, body, cookie, set }) => {
+          const authCheck = await requireAuth("admin")({ cookie, set });
           if (authCheck) return authCheck;
 
-          const { category_id, title, content } = body;
-          const userId = (cookie as any).auth?.userId ?? null;
-
-          // Get userId from JWT
-          const token = cookie?.token?.value;
-          if (!token) {
-            set.status = 401;
-            return { error: "Unauthorized" };
+          const userId = Number(params.id);
+          const { role } = body;
+          
+          if (role !== "admin" && role !== "user") {
+            set.status = 400;
+            return { error: "Invalid role" };
           }
 
-          let decoded: any;
-          try {
-            const jwt2 = await import("jsonwebtoken");
-            decoded = jwt2.default.verify(token, JWT_SECRET) as any;
-          } catch {
-            set.status = 401;
-            return { error: "Invalid token" };
-          }
-
-          // Check user has can_post permission
-          const userRows: any =
-            await mysql`SELECT can_post FROM users WHERE id = ${decoded.userId}`;
-          if (!userRows[0]?.can_post) {
-            set.status = 403;
-            return { error: "You do not have permission to post." };
-          }
-
-          // Check category exists
-          const cats: any =
-            await mysql`SELECT id FROM categories WHERE id = ${category_id}`;
-          if (cats.length === 0) {
+          // Check if user exists
+          const rows: any = await mysql`SELECT id, role FROM users WHERE id = ${userId}`;
+          if (rows.length === 0) {
             set.status = 404;
-            return { error: "Category not found" };
+            return { error: "User not found" };
           }
 
-          const result: any = await mysql`
-            INSERT INTO posts (category_id, user_id, title, content)
-            VALUES (${category_id}, ${decoded.userId}, ${title}, ${content})
-          `;
+          // Prevent demoting last admin
+          if (rows[0].role === "admin" && role === "user") {
+            const adminCount: any = await mysql`SELECT COUNT(*) AS count FROM users WHERE role = 'admin'`;
+            if (Number(adminCount[0]?.count ?? 0) <= 1) {
+              set.status = 400;
+              return { error: "Cannot demote the last admin user" };
+            }
+          }
 
-          return { success: true, postId: result.insertId ?? null };
+          await mysql`UPDATE users SET role = ${role} WHERE id = ${userId}`;
+          logEvent("Admin", `Updated user role to ${role}`, (cookie as any).auth?.userId, { targetUserId: userId });
+
+          return { success: true, message: `User role updated to ${role}` };
         },
         {
           body: t.Object({
-            category_id: t.Number(),
-            title: t.String({ minLength: 1, maxLength: 255 }),
-            content: t.String({ minLength: 1 }),
+            role: t.String(),
           }),
-        },
-      ),
+        }
+      )
+
+      // --- Admin: Delete any post ---
+      .delete("/admin/posts/:id", async ({ params, cookie, set }) => {
+        const authCheck = await requireAuth("admin")({ cookie, set });
+        if (authCheck) return authCheck;
+
+        const postId = Number(params.id);
+        const rows: any = await mysql`SELECT id FROM posts WHERE id = ${postId}`;
+        if (rows.length === 0) {
+          set.status = 404;
+          return { error: "Post not found" };
+        }
+
+        await mysql`DELETE FROM posts WHERE id = ${postId}`;
+        logEvent("Admin", "Admin deleted post", (cookie as any).auth?.userId, { deletedPostId: postId });
+
+        return { success: true, message: "Post deleted successfully" };
+      })
+
+      // --- Admin: View action logs ---
+      .get("/admin/logs", async ({ cookie, set }) => {
+        const authCheck = await requireAuth("admin")({ cookie, set });
+        if (authCheck) return authCheck;
+
+        const logs = await mysql`
+          SELECT l.*, u.email as user_email 
+          FROM action_logs l 
+          LEFT JOIN users u ON l.user_id = u.id 
+          ORDER BY l.created_at DESC 
+          LIMIT 100
+        `;
+        set.headers["content-type"] = "application/json";
+        return Array.from(logs || []);
+      })
+
+      // --- 8. Regular User Actions - Posts ---
+      .post("/posts", async ({ body, cookie, set }) => {
+        const authCheck = await requireAuth()({ cookie, set });
+        if (authCheck) return authCheck;
+        
+        const userId = (cookie as any).auth?.userId;
+        const { title, content } = body;
+
+        const result: any = await mysql`
+          INSERT INTO posts (user_id, title, content)
+          VALUES (${userId}, ${title}, ${content})
+        `;
+        logEvent("Transaction", "Post created", userId, { postId: result.insertId });
+        return { success: true, postId: result.insertId };
+      }, {
+        body: t.Object({
+          title: t.String({ minLength: 1, maxLength: 255 }),
+          content: t.String({ minLength: 1 })
+        })
+      })
+
+      .get("/posts", async ({ set }) => {
+        const posts = await mysql`
+          SELECT p.*, u.first_name, u.last_name, u.profile_photo_path
+          FROM posts p
+          JOIN users u ON p.user_id = u.id
+          ORDER BY p.created_at DESC
+        `;
+        set.headers["content-type"] = "application/json";
+        return Array.from(posts || []);
+      })
+
+      .get("/posts/:id", async ({ params, set }) => {
+        const id = Number(params.id);
+        
+        // increment view_count
+        await mysql`UPDATE posts SET view_count = view_count + 1 WHERE id = ${id}`;
+
+        const posts: any = await mysql`
+          SELECT p.*, u.first_name, u.last_name, u.profile_photo_path
+          FROM posts p
+          JOIN users u ON p.user_id = u.id
+          WHERE p.id = ${id}
+        `;
+        
+        if (!posts || posts.length === 0) {
+          set.status = 404;
+          return { error: "Post not found" };
+        }
+
+        set.headers["content-type"] = "application/json";
+        return posts[0];
+      })
+
+      .put("/posts/:id", async ({ params, body, cookie, set }) => {
+        const authCheck = await requireAuth()({ cookie, set });
+        if (authCheck) return authCheck;
+
+        const id = Number(params.id);
+        const userId = (cookie as any).auth?.userId;
+        const { title, content } = body;
+
+        const posts: any = await mysql`SELECT user_id FROM posts WHERE id = ${id}`;
+        if (!posts || posts.length === 0) {
+          set.status = 404;
+          return { error: "Post not found" };
+        }
+        if (posts[0].user_id !== userId) {
+          logEvent("Transaction", "Unauthorized post edit attempt", userId, { postId: id });
+          set.status = 403;
+          return { error: "You can only edit your own posts" };
+        }
+
+        await mysql`UPDATE posts SET title = ${title}, content = ${content} WHERE id = ${id}`;
+        logEvent("Transaction", "Post edited", userId, { postId: id });
+        return { success: true };
+      }, {
+        body: t.Object({
+          title: t.String({ minLength: 1, maxLength: 255 }),
+          content: t.String({ minLength: 1 })
+        })
+      })
+
+      .delete("/posts/:id", async ({ params, cookie, set }) => {
+        const authCheck = await requireAuth()({ cookie, set });
+        if (authCheck) return authCheck;
+
+        const id = Number(params.id);
+        const userId = (cookie as any).auth?.userId;
+        const role = (cookie as any).auth?.role;
+
+        const posts: any = await mysql`SELECT user_id FROM posts WHERE id = ${id}`;
+        if (!posts || posts.length === 0) {
+          set.status = 404;
+          return { error: "Post not found" };
+        }
+        
+        // Only owner or admin can delete
+        if (posts[0].user_id !== userId && role !== 'admin') {
+          logEvent("Transaction", "Unauthorized post delete attempt", userId, { postId: id });
+          set.status = 403;
+          return { error: "You can only delete your own posts" };
+        }
+
+        await mysql`DELETE FROM posts WHERE id = ${id}`;
+        logEvent("Transaction", "Post deleted", userId, { postId: id });
+        return { success: true };
+      })
+
+      .post("/posts/:id/like", async ({ params, set }) => {
+        const id = Number(params.id);
+        await mysql`UPDATE posts SET like_count = like_count + 1 WHERE id = ${id}`;
+        logEvent("Transaction", "Post liked", null, { postId: id });
+        return { success: true };
+      })
   )
-  .listen(Number(process.env.PORT) || 3000);
+  .listen({
+    port: Number(process.env.PORT) || 3000,
+    tls: {
+      cert: Bun.file("cert.pem"),
+      key: Bun.file("key.pem"),
+    }
+  });
 
 console.log(
-  `🦊 Elysia is running at ${app.server?.hostname}:${app.server?.port}`,
+  `🦊 Elysia is running at https://${app.server?.hostname}:${app.server?.port}`,
 );

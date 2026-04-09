@@ -7,6 +7,8 @@ import { getStoredUser } from "@/lib/api";
 const ADMIN_NAV = [
   { to: "/admin", label: "Dashboard", icon: LayoutDashboard },
   { to: "/admin/users", label: "Users", icon: Users },
+  { to: "/admin/posts", label: "Posts", icon: LayoutDashboard },
+  { to: "/admin/logs", label: "Logs", icon: Shield },
 ];
 
 const AdminLayout = () => {

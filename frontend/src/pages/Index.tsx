@@ -1,9 +1,7 @@
-import ForumHeader from "@/components/ForumHeader";
-import ForumCategory from "@/components/ForumCategory";
-import ForumSidebar from "@/components/ForumSidebar";
-import ForumFooter from "@/components/ForumFooter";
+import { Navigate } from "react-router-dom";
 
 const Index = () => {
+  return <Navigate to="/posts" replace />;
   const generalItems = [
     {
       id: "1",

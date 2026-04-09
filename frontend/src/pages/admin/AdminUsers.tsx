@@ -11,17 +11,8 @@ import { Badge } from "@/components/ui/badge";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-  DialogFooter,
-} from "@/components/ui/dialog";
-import { Checkbox } from "@/components/ui/checkbox";
-import {
   fetchAdminUsers,
-  updateUserCanPost,
+  updateUserRole,
   deleteUser,
   type AdminUserRow,
 } from "@/lib/api";
@@ -34,10 +25,6 @@ const AdminUsers = () => {
   const [users, setUsers] = useState<AdminUserRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [managingUser, setManagingUser] = useState<AdminUserRow | null>(null);
-  const [canPostEnabled, setCanPostEnabled] = useState(false);
-  const [isSaving, setIsSaving] = useState(false);
-  const [actionError, setActionError] = useState<string | null>(null);
 
   useEffect(() => {
     loadUsers();
@@ -46,9 +33,7 @@ const AdminUsers = () => {
   const loadUsers = () => {
     fetchAdminUsers()
       .then(setUsers)
-      .catch((e) =>
-        setError(e instanceof Error ? e.message : "Failed to load users."),
-      )
+      .catch((e) => setError(e instanceof Error ? e.message : "Failed to load users."))
       .finally(() => setLoading(false));
   };
 
@@ -61,61 +46,25 @@ const AdminUsers = () => {
     }
   };
 
-  const openManageDialog = (user: AdminUserRow) => {
-    setManagingUser(user);
-    setCanPostEnabled(user.can_post);
-    setActionError(null);
-  };
-
-  const closeManageDialog = () => {
-    setManagingUser(null);
-    setCanPostEnabled(false);
-    setActionError(null);
-  };
-
-  const handleSavePostPermission = async () => {
-    if (!managingUser) return;
-
-    setIsSaving(true);
-    setActionError(null);
+  const handleToggleRole = async (user: AdminUserRow) => {
+    const newRole = user.role === 'admin' ? 'user' : 'admin';
     try {
-      await updateUserCanPost(managingUser.id, canPostEnabled);
-      setUsers(
-        users.map((u) =>
-          u.id === managingUser.id ? { ...u, can_post: canPostEnabled } : u,
-        ),
-      );
-      closeManageDialog();
+      await updateUserRole(user.id, newRole);
+      setUsers(users.map(u => u.id === user.id ? { ...u, role: newRole } : u));
     } catch (e) {
-      setActionError(
-        e instanceof Error ? e.message : "Failed to update permission",
-      );
-    } finally {
-      setIsSaving(false);
+      alert(e instanceof Error ? e.message : "Failed to update role");
     }
   };
 
-  const handleDeleteUser = async () => {
-    if (!managingUser) return;
-
-    if (
-      !confirm(
-        `Are you sure you want to delete ${managingUser.first_name} ${managingUser.last_name}? This action cannot be undone.`,
-      )
-    ) {
+  const handleDeleteUser = async (user: AdminUserRow) => {
+    if (!window.confirm(`Are you sure you want to delete ${user.first_name} ${user.last_name}?`)) {
       return;
     }
-
-    setIsSaving(true);
-    setActionError(null);
     try {
-      await deleteUser(managingUser.id);
-      setUsers(users.filter((u) => u.id !== managingUser.id));
-      closeManageDialog();
+      await deleteUser(user.id);
+      setUsers(users.filter((u) => u.id !== user.id));
     } catch (e) {
-      setActionError(e instanceof Error ? e.message : "Failed to delete user");
-    } finally {
-      setIsSaving(false);
+      alert(e instanceof Error ? e.message : "Failed to delete user");
     }
   };
 
@@ -128,78 +77,45 @@ const AdminUsers = () => {
 
       <div className="rounded-lg border bg-card overflow-hidden">
         {loading ? (
-          <div className="p-8 text-center text-muted-foreground">
-            Loading users…
-          </div>
+          <div className="p-8 text-center text-muted-foreground">Loading users...</div>
         ) : error ? (
           <div className="p-8 text-center text-destructive">{error}</div>
         ) : (
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead className="w-20">Actions</TableHead>
                 <TableHead className="w-12">Avatar</TableHead>
                 <TableHead>ID</TableHead>
                 <TableHead>Name</TableHead>
                 <TableHead>Email</TableHead>
-                <TableHead>Phone</TableHead>
                 <TableHead>Role</TableHead>
-                <TableHead>Can Post</TableHead>
                 <TableHead>Created</TableHead>
+                <TableHead className="text-right">Actions</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {users.map((u) => (
                 <TableRow key={u.id}>
                   <TableCell>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => openManageDialog(u)}
-                    >
-                      Manage
-                    </Button>
-                  </TableCell>
-                  <TableCell>
                     <Avatar className="h-8 w-8">
-                      <AvatarImage
-                        src={
-                          u.profile_photo_path
-                            ? `${API_ORIGIN}${u.profile_photo_path}`
-                            : undefined
-                        }
-                        alt=""
-                      />
-                      <AvatarFallback className="text-xs">
-                        {u.first_name?.[0]}
-                        {u.last_name?.[0]}
-                      </AvatarFallback>
+                      <AvatarImage src={u.profile_photo_path ? `${API_ORIGIN}${u.profile_photo_path}` : undefined} />
+                      <AvatarFallback className="text-xs">{u.first_name?.[0]}{u.last_name?.[0]}</AvatarFallback>
                     </Avatar>
                   </TableCell>
-                  <TableCell className="font-mono text-muted-foreground">
-                    {u.id}
-                  </TableCell>
-                  <TableCell>
-                    {u.first_name} {u.last_name}
-                  </TableCell>
+                  <TableCell className="font-mono text-muted-foreground">{u.id}</TableCell>
+                  <TableCell>{u.first_name} {u.last_name}</TableCell>
                   <TableCell>{u.email}</TableCell>
-                  <TableCell className="text-muted-foreground">
-                    {u.phone_number ?? "—"}
-                  </TableCell>
                   <TableCell>
-                    <Badge
-                      variant={u.role === "admin" ? "default" : "secondary"}
-                    >
-                      {u.role}
-                    </Badge>
+                    <Badge variant={u.role === "admin" ? "default" : "secondary"}>{u.role}</Badge>
                   </TableCell>
-                  <TableCell>
-                    <Badge variant={u.can_post ? "default" : "outline"}>
-                      {u.can_post ? "Yes" : "No"}
-                    </Badge>
-                  </TableCell>
-                  <TableCell className="text-muted-foreground">
-                    {formatDate(u.created_at)}
+                  <TableCell className="text-muted-foreground">{formatDate(u.created_at)}</TableCell>
+                  <TableCell className="text-right space-x-2">
+                    <Button variant="outline" size="sm" onClick={() => handleToggleRole(u)}>
+                      Make {u.role === 'admin' ? 'User' : 'Admin'}
+                    </Button>
+                    <Button variant="destructive" size="sm" onClick={() => handleDeleteUser(u)}>
+                      Delete
+                    </Button>
                   </TableCell>
                 </TableRow>
               ))}
@@ -207,67 +123,6 @@ const AdminUsers = () => {
           </Table>
         )}
       </div>
-
-      <Dialog
-        open={!!managingUser}
-        onOpenChange={(open) => !open && closeManageDialog()}
-      >
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Manage User</DialogTitle>
-            <DialogDescription>
-              {managingUser &&
-                `${managingUser.first_name} ${managingUser.last_name} (${managingUser.email})`}
-            </DialogDescription>
-          </DialogHeader>
-
-          {actionError && (
-            <div className="p-3 bg-destructive/10 text-destructive rounded-md text-sm">
-              {actionError}
-            </div>
-          )}
-
-          <div className="space-y-4">
-            <div className="flex items-center space-x-2">
-              <Checkbox
-                id="can-post"
-                checked={canPostEnabled}
-                onCheckedChange={(checked) =>
-                  setCanPostEnabled(checked as boolean)
-                }
-                disabled={isSaving}
-              />
-              <label
-                htmlFor="can-post"
-                className="text-sm font-medium leading-none peer-disabled:cursor-not-allowed peer-disabled:opacity-70 cursor-pointer"
-              >
-                Can Post?
-              </label>
-            </div>
-          </div>
-
-          <DialogFooter className="flex gap-2 pt-4">
-            <Button
-              variant="destructive"
-              onClick={handleDeleteUser}
-              disabled={isSaving}
-            >
-              Delete User
-            </Button>
-            <div className="flex-1" />
-            <Button
-              variant="outline"
-              onClick={closeManageDialog}
-              disabled={isSaving}
-            >
-              Cancel
-            </Button>
-            <Button onClick={handleSavePostPermission} disabled={isSaving}>
-              Save Changes
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
     </>
   );
 };

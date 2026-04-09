@@ -1,4 +1,5 @@
-import { Search, LogOut, User } from "lucide-react";
+import { Search, LogOut, User, Menu } from "lucide-react";
+import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet";
 import { Button } from "@/components/ui/button";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useState, useEffect } from "react";
@@ -101,7 +102,15 @@ const ForumHeader = () => {
             </div>
 
             {/* Navigation */}
-            <nav className="hidden md:flex items-center gap-1">
+            <nav className="hidden md:flex items-center space-x-6 text-sm font-medium">
+              <Link to="/" className="hover:text-primary transition-colors text-muted-foreground hover:text-foreground">
+                Home
+              </Link>
+              {user && (
+                <Link to="/posts" className="hover:text-primary transition-colors text-muted-foreground hover:text-foreground">
+                  Posts
+                </Link>
+              )}
               {navItems.map((item) => (
                 <a
                   key={item.label}
@@ -203,6 +212,25 @@ const ForumHeader = () => {
             <button className="p-2 text-muted-foreground hover:text-foreground transition-colors">
               <Search className="w-4 h-4" />
             </button>
+            <Sheet>
+              <SheetTrigger asChild>
+                <Button variant="ghost" size="icon" className="md:hidden">
+                  <Menu className="w-5 h-5" />
+                </Button>
+              </SheetTrigger>
+              <SheetContent side="right" className="w-[80vw] sm:w-[350px]">
+                <nav className="flex flex-col space-y-4 mt-8">
+                  <Link to="/" className="text-lg font-medium hover:text-primary transition-colors">
+                    Home
+                  </Link>
+                  {user && (
+                    <Link to="/posts" className="text-lg font-medium hover:text-primary transition-colors">
+                      Posts
+                    </Link>
+                  )}
+                </nav>
+              </SheetContent>
+            </Sheet>
           </div>
         </div>
 

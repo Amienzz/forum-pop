@@ -177,10 +177,11 @@ const Register = () => {
       const result = await res.json();
 
       if (res.ok) {
-        // Success - redirect to login
-        navigate("/login", { state: { message: "Account created! Please log in." } });
+        // Automatically log them in or redirect to login
+        navigate("/login");
       } else {
-        setError(result.error || "Registration failed");
+        const errorMsg = result.detail ? `${result.error} \n(Detail: ${result.detail})` : result.error || "Registration failed";
+        setError(errorMsg);
       }
     } catch (err) {
       console.error("Registration error:", err);
