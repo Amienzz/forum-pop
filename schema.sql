@@ -33,6 +33,8 @@ CREATE TABLE posts (
     user_id INT NOT NULL,
     title VARCHAR(255) NOT NULL,
     content LONGTEXT NOT NULL,
+    priority_level INT DEFAULT 1,
+    hours_invested INT DEFAULT 0,
     views INT DEFAULT 0,
     is_pinned BOOLEAN DEFAULT FALSE,
     is_locked BOOLEAN DEFAULT FALSE,
@@ -58,3 +60,17 @@ INSERT INTO categories (name, description, display_order) VALUES
 -- Seed a default admin account
 -- Password will need to be manually hashed if inserting directly,
 -- or use the registration endpoint and manually update the role in DB later.
+
+-- Comments table for post replies
+CREATE TABLE comments (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    post_id INT NOT NULL,
+    user_id INT NOT NULL,
+    content TEXT NOT NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    FOREIGN KEY (post_id) REFERENCES posts(id) ON DELETE CASCADE,
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+    INDEX idx_post (post_id),
+    INDEX idx_user (user_id)
+);

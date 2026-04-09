@@ -192,12 +192,14 @@ export async function createPost(
   categoryId: number,
   title: string,
   content: string,
+  priorityLevel: number,
+  hoursInvested: number,
 ): Promise<{ success: boolean; postId: number | null }> {
   const res = await fetch(`${API_BASE}/posts`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     credentials: "include",
-    body: JSON.stringify({ category_id: categoryId, title, content }),
+    body: JSON.stringify({ category_id: categoryId, title, content, priority_level: priorityLevel, hours_invested: hoursInvested }),
   });
   if (!res.ok) {
     const data = await res.json();
@@ -206,4 +208,169 @@ export async function createPost(
     );
   }
   return res.json();
+}
+
+// ─── Single Post View ─────────────────────────────────────────────────────────
+
+export interface SinglePost {
+  id: number;
+  category_id: number;
+  title: string;
+  content: string;
+  priority_level: number;
+  hours_invested: number;
+  views: number;
+  is_pinned: boolean;
+  is_locked: boolean;
+  created_at: string;
+  updated_at: string;
+  author_id: number;
+  author_first_name: string;
+  author_last_name: string;
+  author_photo: string | null;
+  category_name: string;
+}
+
+export async function fetchPost(postId: number): Promise<SinglePost> {
+  const res = await fetch(`${API_BASE}/posts/${postId}`, {
+    credentials: "include",
+  });
+  if (res.status === 404) throw new Error("Post not found.");
+  if (!res.ok) throw new Error("Failed to load post.");
+  return (await res.json()) as SinglePost;
+}
+
+// ─── Category Stats (for index page) ─────────────────────────────────────────
+
+export interface CategoryStat {
+  id: number;
+  name: string;
+  description: string | null;
+  display_order: number;
+  thread_count: number;
+  latest_post: {
+    id: number;
+    title: string;
+    created_at: string;
+    author_first_name: string;
+    author_last_name: string;
+    author_photo: string | null;
+  } | null;
+}
+
+export async function fetchCategoryStats(): Promise<CategoryStat[]> {
+  const res = await fetch(`${API_BASE}/categories/stats`, {
+    credentials: "include",
+  });
+  if (!res.ok) throw new Error("Failed to load category stats.");
+  const data = await res.json();
+  return Array.isArray(data) ? data : [];
+}
+
+// ─── Logout ───────────────────────────────────────────────────────────────────
+
+export async function logoutUser(): Promise<void> {
+  const res = await fetch(`${API_BASE}/logout`, {
+    method: "POST",
+    credentials: "include",
+  });
+  if (!res.ok) {
+    const data = await res.json().catch(() => null);
+    throw new Error(
+      (data as { error?: string } | null)?.error || "Logout failed",
+    );
+  }
+  localStorage.removeItem("user");
+}
+
+// ─── Comments ─────────────────────────────────────────────────────────────────
+
+export interface CommentRow {
+  id: number;
+  post_id: number;
+  content: string;
+  created_at: string;
+  updated_at: string;
+  author_id: number;
+  author_first_name: string;
+  author_last_name: string;
+  author_photo: string | null;
+}
+
+export async function fetchComments(postId: number): Promise<CommentRow[]> {
+  const res = await fetch(`${API_BASE}/posts/${postId}/comments`, {
+    credentials: "include",
+  });
+  if (!res.ok) throw new Error("Failed to load comments.");
+  const data = await res.json();
+  return Array.isArray(data) ? data : [];
+}
+
+export async function submitComment(
+  postId: number,
+  content: string,
+): Promise<void> {
+  const res = await fetch(`${API_BASE}/posts/${postId}/comments`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    credentials: "include",
+    body: JSON.stringify({ content }),
+  });
+  if (!res.ok) {
+    const data = await res.json().catch(() => null);
+    throw new Error(
+      (data as { error?: string })?.error || "Failed to post comment.",
+    );
+  }
+}
+
+// ─── Post Management ──────────────────────────────────────────────────────────
+
+export async function updatePost(
+  postId: number,
+  title: string,
+  content: string,
+  priorityLevel: number,
+  hoursInvested: number,
+): Promise<void> {
+  const res = await fetch(`${API_BASE}/posts/${postId}`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    credentials: "include",
+    body: JSON.stringify({ title, content, priority_level: priorityLevel, hours_invested: hoursInvested }),
+  });
+  if (!res.ok) {
+    const data = await res.json().catch(() => null);
+    throw new Error(
+      (data as { error?: string })?.error || "Failed to update post.",
+    );
+  }
+}
+
+export async function deletePost(postId: number): Promise<void> {
+  const res = await fetch(`${API_BASE}/posts/${postId}`, {
+    method: "DELETE",
+    credentials: "include",
+  });
+  if (!res.ok) {
+    const data = await res.json().catch(() => null);
+    throw new Error(
+      (data as { error?: string })?.error || "Failed to delete post.",
+    );
+  }
+}
+
+export async function togglePinPost(postId: number, is_pinned: boolean): Promise<void> {
+  const res = await fetch(`${API_BASE}/posts/${postId}/pin`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    credentials: "include",
+    body: JSON.stringify({ is_pinned }),
+  });
+  if (!res.ok) {
+    const data = await res.json().catch(() => null);
+    throw new Error(
+      (data as { error?: string })?.error || "Failed to pin post.",
+    );
+  }
 }

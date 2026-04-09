@@ -1,12 +1,14 @@
-import { Search } from "lucide-react";
+import { Search, LogOut } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Link, useLocation } from "react-router-dom";
-import { getStoredUser } from "@/lib/api";
+import { Link, useLocation, useNavigate } from "react-router-dom";
+import { getStoredUser, logoutUser } from "@/lib/api";
 
 const ForumHeader = () => {
   const location = useLocation();
+  const navigate = useNavigate();
   const isAuthPage = location.pathname === "/login" || location.pathname === "/register";
   const user = getStoredUser();
+  const isLoggedIn = !!user;
   const isAdmin = user?.role === "admin";
   const navItems = [
     { label: "Forums", href: "#", active: true },
@@ -15,6 +17,17 @@ const ForumHeader = () => {
     { label: "Resources", href: "#", hasDropdown: true },
     { label: "Members", href: "#", hasDropdown: true },
   ];
+
+  const handleLogout = async () => {
+    try {
+      await logoutUser();
+    } catch {
+      // Still clear local state even if API fails
+      localStorage.removeItem("user");
+    }
+    navigate("/login");
+    window.location.reload();
+  };
 
   return (
     <header className="bg-forum-header border-b border-border">
@@ -68,15 +81,29 @@ const ForumHeader = () => {
                     Admin
                   </Link>
                 )}
-                <Link
-                  to="/login"
-                  className="text-sm text-muted-foreground hover:text-foreground transition-colors"
-                >
-                  Log in
-                </Link>
-                <Button size="sm" className="text-sm" asChild>
-                  <Link to="/register">Register</Link>
-                </Button>
+                {isLoggedIn ? (
+                  <>
+                    <span className="text-sm text-muted-foreground">
+                      {user.fname} {user.lname}
+                    </span>
+                    <Button size="sm" variant="outline" className="text-sm gap-1.5" onClick={handleLogout}>
+                      <LogOut className="w-3.5 h-3.5" />
+                      Logout
+                    </Button>
+                  </>
+                ) : (
+                  <>
+                    <Link
+                      to="/login"
+                      className="text-sm text-muted-foreground hover:text-foreground transition-colors"
+                    >
+                      Log in
+                    </Link>
+                    <Button size="sm" className="text-sm" asChild>
+                      <Link to="/register">Register</Link>
+                    </Button>
+                  </>
+                )}
               </>
             )}
             <button className="p-2 text-muted-foreground hover:text-foreground transition-colors">

@@ -36,6 +36,8 @@ const CreatePost = () => {
   const [title, setTitle] = useState("");
   const [content, setContent] = useState("");
   const [category, setCategory] = useState("");
+  const [priorityLevel, setPriorityLevel] = useState<number>(1);
+  const [hoursInvested, setHoursInvested] = useState<number>("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -66,7 +68,7 @@ const CreatePost = () => {
 
     setIsSubmitting(true);
     try {
-      await createPost(Number(category), title.trim(), content.trim());
+      await createPost(Number(category), title.trim(), content.trim(), Number(priorityLevel), Number(hoursInvested || 0));
       // Navigate back to the category page on success
       navigate(`/category/${category}`);
     } catch (err) {
@@ -159,6 +161,49 @@ const CreatePost = () => {
                   <p className="text-xs text-muted-foreground text-right">
                     {title.length} / 255
                   </p>
+                </div>
+
+                <div className="grid grid-cols-2 gap-4">
+                  {/* Priority */}
+                  <div className="space-y-2">
+                    <label
+                      htmlFor="priority"
+                      className="block text-sm font-medium text-foreground"
+                    >
+                      Priority Level (1-5)
+                    </label>
+                    <Select value={String(priorityLevel)} onValueChange={(val) => setPriorityLevel(Number(val))}>
+                      <SelectTrigger id="priority">
+                        <SelectValue placeholder="Priority" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {[1, 2, 3, 4, 5].map((level) => (
+                          <SelectItem key={level} value={String(level)}>
+                            {level} - {level === 1 ? 'Low' : level === 5 ? 'Critical' : 'Medium'}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+
+                  {/* Hours */}
+                  <div className="space-y-2">
+                    <label
+                      htmlFor="hours"
+                      className="block text-sm font-medium text-foreground"
+                    >
+                      Hours Invested / Played
+                    </label>
+                    <Input
+                      id="hours"
+                      type="number"
+                      min="0"
+                      placeholder="e.g. 10"
+                      value={hoursInvested}
+                      onChange={(e) => setHoursInvested(e.target.value as any)}
+                      disabled={isSubmitting}
+                    />
+                  </div>
                 </div>
 
                 {/* Content */}

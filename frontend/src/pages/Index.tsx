@@ -1,96 +1,58 @@
+import { useEffect, useState } from "react";
 import ForumHeader from "@/components/ForumHeader";
 import ForumCategory from "@/components/ForumCategory";
 import ForumSidebar from "@/components/ForumSidebar";
 import ForumFooter from "@/components/ForumFooter";
+import { fetchCategoryStats, type CategoryStat } from "@/lib/api";
+
+const formatRelative = (raw: string) => {
+  try {
+    const d = new Date(raw);
+    if (Number.isNaN(d.getTime())) return raw;
+    const now = new Date();
+    const diffMs = now.getTime() - d.getTime();
+    const diffMins = Math.floor(diffMs / 60000);
+    const diffHours = Math.floor(diffMins / 60);
+    const diffDays = Math.floor(diffHours / 24);
+    if (diffMins < 1) return "Just now";
+    if (diffMins < 60) return `${diffMins} min ago`;
+    if (diffHours < 24) return `${diffHours}h ago`;
+    if (diffDays === 1) return "Yesterday";
+    if (diffDays < 7) return `${diffDays} days ago`;
+    return d.toLocaleDateString();
+  } catch {
+    return raw;
+  }
+};
 
 const Index = () => {
-  const generalItems = [
-    {
-      id: "1",
-      name: "Instructions and Schedule",
-      threads: 5,
-      messages: 6,
-      lastPost: {
-        title: "Early Development Build Privacy",
-        author: "Yoshi",
-        avatar: "",
-        time: "Aug 23, 2024",
-      },
-    },
-    {
-      id: "2",
-      name: "Changelog",
-      threads: 57,
-      messages: 101,
-      lastPost: {
-        title: "01-30-2024 Update",
-        author: "Yoshi",
-        avatar: "",
-        time: "Saturday at 3:07 PM",
-      },
-    },
-    {
-      id: "3",
-      name: "Bug Reports",
-      threads: 31400,
-      messages: 78000,
-      lastPost: {
-        title: "Debug profiles ALL HIS ABILITIES S...",
-        author: "Habanero",
-        avatar: "",
-        time: "1 minute ago",
-      },
-    },
-    {
-      id: "4",
-      name: "Localization Bugs",
-      subForums: [{ name: "Sub-forums", href: "#" }],
-      threads: 302,
-      messages: 1400,
-      lastPost: {
-        title: "Last spanish dubbing",
-        author: "van Treod",
-        avatar: "",
-        time: "Yesterday at 2:44 AM",
-      },
-    },
-    {
-      id: "5",
-      name: "Community Clips",
-      threads: 918,
-      messages: 3300,
-      lastPost: {
-        title: "Why does the stacks work like this",
-        author: "Aylue",
-        avatar: "",
-        time: "Yesterday at 11:44 PM",
-      },
-    },
-    {
-      id: "6",
-      name: "Community Hero Ideas",
-      threads: 3200,
-      messages: 10900,
-      lastPost: {
-        title: "Visual rework idea for Sinclair's Rob...",
-        author: "Maria CouldBeBetter",
-        avatar: "",
-        time: "8 minutes ago",
-      },
-    },
-    {
-      id: "7",
-      name: "Community Item Ideas",
-      threads: 2100,
-      messages: 8600,
-      lastPost: {
-        title: "Execution, Healthbar Upgrade",
-        author: "Phadthai_1001",
-        avatar: "",
-        time: "Yesterday at 8:45 PM",
-      },
-    },
-  ];
+  const [categories, setCategories] = useState<CategoryStat[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    fetchCategoryStats()
+      .then(setCategories)
+      .catch(() => setCategories([]))
+      .finally(() => setLoading(false));
+  }, []);
+
+  // Convert API data into the shape ForumCategory expects
+  const generalItems = categories.map((cat) => ({
+    id: String(cat.id),
+    name: cat.name,
+    description: cat.description ?? undefined,
+    threads: cat.thread_count,
+    messages: cat.thread_count, // We only have thread count; using same value
+    lastPost: cat.latest_post
+      ? {
+          title: cat.latest_post.title,
+          author: `${cat.latest_post.author_first_name} ${cat.latest_post.author_last_name}`,
+          avatar: cat.latest_post.author_photo ?? "",
+          time: formatRelative(cat.latest_post.created_at),
+          postId: cat.latest_post.id,
+        }
+      : undefined,
+  }));
 
   return (
     <div className="min-h-screen bg-background">
@@ -98,7 +60,7 @@ const Index = () => {
 
       {/* Page Title */}
       <div className="container mx-auto px-4 py-4">
-        <h1 className="text-xl font-semibold text-foreground">Deadlock</h1>
+        <h1 className="text-xl font-semibold text-foreground">Forum</h1>
       </div>
 
       {/* Main Content */}
@@ -106,7 +68,17 @@ const Index = () => {
         <div className="flex flex-col lg:flex-row gap-6">
           {/* Forum Categories */}
           <div className="flex-1 min-w-0">
-            <ForumCategory title="General" items={generalItems} />
+            {loading ? (
+              <div className="bg-card rounded border border-border p-12 text-center text-muted-foreground">
+                Loading categories…
+              </div>
+            ) : generalItems.length === 0 ? (
+              <div className="bg-card rounded border border-border p-12 text-center text-muted-foreground">
+                No categories found.
+              </div>
+            ) : (
+              <ForumCategory title="General" items={generalItems} />
+            )}
           </div>
 
           {/* Sidebar */}
@@ -122,3 +94,4 @@ const Index = () => {
 };
 
 export default Index;
+

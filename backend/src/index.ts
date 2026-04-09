@@ -456,7 +456,7 @@ const app = new Elysia()
           const authCheck = await requireAuth()({ cookie, set });
           if (authCheck) return authCheck;
 
-          const { category_id, title, content } = body;
+          const { category_id, title, content, priority_level, hours_invested } = body;
           const userId = (cookie as any).auth?.userId ?? null;
 
           // Get userId from JWT
@@ -492,8 +492,8 @@ const app = new Elysia()
           }
 
           const result: any = await mysql`
-            INSERT INTO posts (category_id, user_id, title, content)
-            VALUES (${category_id}, ${decoded.userId}, ${title}, ${content})
+            INSERT INTO posts (category_id, user_id, title, content, priority_level, hours_invested)
+            VALUES (${category_id}, ${decoded.userId}, ${title}, ${content}, ${priority_level ?? 1}, ${hours_invested ?? 0})
           `;
 
           return { success: true, postId: result.insertId ?? null };
@@ -503,9 +503,248 @@ const app = new Elysia()
             category_id: t.Number(),
             title: t.String({ minLength: 1, maxLength: 255 }),
             content: t.String({ minLength: 1 }),
+            priority_level: t.Optional(t.Number({ minimum: 1, maximum: 5 })),
+            hours_invested: t.Optional(t.Number({ minimum: 0 })),
           }),
         },
+      )
+
+      // --- 11. Get single post by ID (and increment view count) ---
+      .get("/posts/:id", async ({ params, set }) => {
+        const postId = Number(params.id);
+
+        // Increment view count
+        await mysql`UPDATE posts SET views = views + 1 WHERE id = ${postId}`;
+
+        const rows: any = await mysql`
+          SELECT
+            p.id,
+            p.category_id,
+            p.title,
+            p.content,
+            p.priority_level,
+            p.hours_invested,
+            p.views,
+            p.is_pinned,
+            p.is_locked,
+            p.created_at,
+            p.updated_at,
+            u.id         AS author_id,
+            u.first_name AS author_first_name,
+            u.last_name  AS author_last_name,
+            u.profile_photo_path AS author_photo,
+            c.name       AS category_name
+          FROM posts p
+          JOIN users u ON p.user_id = u.id
+          JOIN categories c ON p.category_id = c.id
+          WHERE p.id = ${postId}
+        `;
+
+        if (rows.length === 0) {
+          set.status = 404;
+          return { error: "Post not found" };
+        }
+
+        set.headers["content-type"] = "application/json";
+        return rows[0];
+      })
+
+      // --- 12. Category stats (thread count + latest post per category) ---
+      .get("/categories/stats", async ({ set }) => {
+        const stats: any = await mysql`
+          SELECT
+            c.id,
+            c.name,
+            c.description,
+            c.display_order,
+            COUNT(p.id) AS thread_count,
+            (
+              SELECT JSON_OBJECT(
+                'id', lp.id,
+                'title', lp.title,
+                'created_at', lp.created_at,
+                'author_first_name', lu.first_name,
+                'author_last_name', lu.last_name,
+                'author_photo', lu.profile_photo_path
+              )
+              FROM posts lp
+              JOIN users lu ON lp.user_id = lu.id
+              WHERE lp.category_id = c.id
+              ORDER BY lp.created_at DESC
+              LIMIT 1
+            ) AS latest_post
+          FROM categories c
+          LEFT JOIN posts p ON p.category_id = c.id
+          GROUP BY c.id
+          ORDER BY c.display_order ASC
+        `;
+
+        // Parse JSON strings from MySQL
+        const parsed = Array.from(stats || []).map((row: any) => ({
+          ...row,
+          thread_count: Number(row.thread_count),
+          latest_post: row.latest_post
+            ? typeof row.latest_post === "string"
+              ? JSON.parse(row.latest_post)
+              : row.latest_post
+            : null,
+        }));
+
+        set.headers["content-type"] = "application/json";
+        return parsed;
+      })
+
+      // --- 13. Check auth status ---
+      .get("/me", async ({ cookie, set }) => {
+        const auth = await authenticate({ cookie });
+        if ("error" in auth) {
+          set.status = 401;
+          return { error: auth.error };
+        }
+
+        const rows: any =
+          await mysql`SELECT id, first_name, last_name, email, role, profile_photo_path, can_post FROM users WHERE id = ${auth.userId}`;
+        if (rows.length === 0) {
+          set.status = 404;
+          return { error: "User not found" };
+        }
+
+        const user = rows[0];
+        return {
+          id: user.id,
+          fname: user.first_name,
+          lname: user.last_name,
+          email: user.email,
+          role: user.role,
+          photo: user.profile_photo_path,
+          canPost: user.can_post,
+        };
+      })
+
+      // --- 14. Get comments for a post ---
+      .get("/posts/:id/comments", async ({ params, set }) => {
+        const postId = Number(params.id);
+        const rows: any = await mysql`
+          SELECT
+            c.id, c.post_id, c.content, c.created_at, c.updated_at,
+            u.id AS author_id, u.first_name AS author_first_name, u.last_name AS author_last_name, u.profile_photo_path AS author_photo
+          FROM comments c
+          JOIN users u ON c.user_id = u.id
+          WHERE c.post_id = ${postId}
+          ORDER BY c.created_at ASC
+        `;
+        set.headers["content-type"] = "application/json";
+        return Array.from(rows || []);
+      })
+
+      // --- 15. Create a comment ---
+      .post(
+        "/posts/:id/comments",
+        async ({ params, body, cookie, set }) => {
+          const auth = await authenticate({ cookie });
+          if ("error" in auth) {
+            set.status = 401;
+            return { error: auth.error };
+          }
+          const { content } = body as { content: string };
+          const postId = Number(params.id);
+
+          // make sure post exists, user can post etc checking would be nice but auth is ok
+          await mysql`INSERT INTO comments (post_id, user_id, content) VALUES (${postId}, ${auth.userId}, ${content})`;
+          return { success: true };
+        },
+        {
+          body: t.Object({ content: t.String({ minLength: 1 }) }),
+        }
+      )
+
+      // --- 16. Edit a post ---
+      .put(
+        "/posts/:id",
+        async ({ params, body, cookie, set }) => {
+          const auth = await authenticate({ cookie });
+          if ("error" in auth) {
+            set.status = 401;
+            return { error: auth.error };
+          }
+          const postId = Number(params.id);
+          const { title, content, priority_level, hours_invested } = body as { title: string; content: string; priority_level: number; hours_invested: number };
+
+          // Verify ownership
+          const postRows: any = await mysql`SELECT user_id FROM posts WHERE id = ${postId}`;
+          if (postRows.length === 0) {
+            set.status = 404;
+            return { error: "Post not found" };
+          }
+          if (postRows[0].user_id !== auth.userId && auth.role !== "admin") {
+            set.status = 403;
+            return { error: "You do not have permission to edit this post" };
+          }
+
+          await mysql`UPDATE posts SET title = ${title}, content = ${content}, priority_level = ${priority_level ?? 1}, hours_invested = ${hours_invested ?? 0} WHERE id = ${postId}`;
+          return { success: true };
+        },
+        {
+          body: t.Object({
+            title: t.String({ minLength: 1, maxLength: 255 }),
+            content: t.String({ minLength: 1 }),
+            priority_level: t.Optional(t.Number({ minimum: 1, maximum: 5 })),
+            hours_invested: t.Optional(t.Number({ minimum: 0 })),
+          }),
+        }
+      )
+
+      // --- 17. Delete a post ---
+      .delete("/posts/:id", async ({ params, cookie, set }) => {
+        const auth = await authenticate({ cookie });
+        if ("error" in auth) {
+          set.status = 401;
+          return { error: auth.error };
+        }
+        const postId = Number(params.id);
+
+        // Verify ownership
+        const postRows: any = await mysql`SELECT user_id FROM posts WHERE id = ${postId}`;
+        if (postRows.length === 0) {
+          set.status = 404;
+          return { error: "Post not found" };
+        }
+        if (postRows[0].user_id !== auth.userId && auth.role !== "admin") {
+          set.status = 403;
+          return { error: "You do not have permission to delete this post" };
+        }
+
+        await mysql`DELETE FROM posts WHERE id = ${postId}`;
+        return { success: true };
+      })
+
+      // --- 18. Pin/Unpin a post (Admin only) ---
+      .put(
+        "/posts/:id/pin",
+        async ({ params, body, cookie, set }) => {
+          const authCheck = await requireAuth("admin")({ cookie, set });
+          if (authCheck) return authCheck;
+
+          const postId = Number(params.id);
+          const { is_pinned } = body as { is_pinned: boolean };
+
+          // Verify post exists
+          const postRows: any = await mysql`SELECT id FROM posts WHERE id = ${postId}`;
+          if (postRows.length === 0) {
+            set.status = 404;
+            return { error: "Post not found" };
+          }
+
+          await mysql`UPDATE posts SET is_pinned = ${is_pinned} WHERE id = ${postId}`;
+          return { success: true, message: `Post ${is_pinned ? "pinned" : "unpinned"} successfully` };
+        },
+        {
+          body: t.Object({
+            is_pinned: t.Boolean(),
+          }),
+        }
       ),
+
   )
   .listen(Number(process.env.PORT) || 3000);
 

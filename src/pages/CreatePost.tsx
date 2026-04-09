@@ -1,5 +1,5 @@
-import React, { useState } from "react";
-import { useNavigate } from "react-router-dom";
+import React, { useState, useEffect } from "react";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -12,24 +12,29 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { ArrowLeft } from "lucide-react";
+import { createPost, fetchCategories, type Category } from "@/lib/api";
 
 const CreatePost = () => {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const [title, setTitle] = useState("");
   const [content, setContent] = useState("");
-  const [category, setCategory] = useState("");
+  const [category, setCategory] = useState(searchParams.get("category") || "");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [categories, setCategories] = useState<Category[]>([]);
+  const [loadingCats, setLoadingCats] = useState(true);
 
-  const categories = [
-    { id: "1", name: "Instructions and Schedule" },
-    { id: "2", name: "Changelog" },
-    { id: "3", name: "Bug Reports" },
-    { id: "4", name: "Localization Bugs" },
-    { id: "5", name: "Community Clips" },
-    { id: "6", name: "Community Hero Ideas" },
-    { id: "7", name: "Community Item Ideas" },
-  ];
+  // Fetch categories from the API
+  useEffect(() => {
+    fetchCategories()
+      .then(setCategories)
+      .catch(() => {
+        // Fallback if API fails
+        setCategories([]);
+      })
+      .finally(() => setLoadingCats(false));
+  }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -52,13 +57,15 @@ const CreatePost = () => {
 
     setIsSubmitting(true);
     try {
-      // TODO: Replace with actual API call when backend is ready
-      console.log("Creating post:", { title, content, category });
+      const result = await createPost({
+        category_id: Number(category),
+        title: title.trim(),
+        content: content.trim(),
+      });
 
-      // For now, just navigate back after a short delay
-      setTimeout(() => {
-        navigate("/");
-      }, 500);
+      if (result.success) {
+        navigate(`/category/${category}`);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to create post");
     } finally {
@@ -109,11 +116,11 @@ const CreatePost = () => {
                   </label>
                   <Select value={category} onValueChange={setCategory}>
                     <SelectTrigger id="category">
-                      <SelectValue placeholder="Select a category" />
+                      <SelectValue placeholder={loadingCats ? "Loading categories…" : "Select a category"} />
                     </SelectTrigger>
                     <SelectContent>
                       {categories.map((cat) => (
-                        <SelectItem key={cat.id} value={cat.id}>
+                        <SelectItem key={cat.id} value={String(cat.id)}>
                           {cat.name}
                         </SelectItem>
                       ))}
@@ -142,14 +149,11 @@ const CreatePost = () => {
                   </label>
                   <Textarea
                     id="content"
-                    placeholder="Write your post content here... (Markdown supported)"
+                    placeholder="Write your post content here..."
                     value={content}
                     onChange={(e) => setContent(e.target.value)}
                     className="w-full min-h-64"
                   />
-                  <p className="text-xs text-muted-foreground">
-                    You can use Markdown formatting in your post
-                  </p>
                 </div>
 
                 {/* Action Buttons */}

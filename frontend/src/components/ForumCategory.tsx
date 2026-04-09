@@ -19,6 +19,7 @@ interface ForumItem {
     author: string;
     avatar: string;
     time: string;
+    postId?: number;
   };
 }
 
@@ -120,12 +121,12 @@ const ForumCategory = ({ title, isPrivate, items }: ForumCategoryProps) => {
                     <div className="w-full h-full bg-gradient-to-br from-primary/30 to-accent/30" />
                   </div>
                   <div className="text-xs min-w-0">
-                    <a
-                      href="#"
+                    <Link
+                      to={item.lastPost.postId ? `/post/${item.lastPost.postId}` : "#"}
                       className="forum-link line-clamp-1 hover:underline"
                     >
                       {item.lastPost.title}
-                    </a>
+                    </Link>
                     <div className="text-muted-foreground">
                       {item.lastPost.time} ·{" "}
                       <span className="forum-link">{item.lastPost.author}</span>
