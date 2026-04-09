@@ -3,6 +3,7 @@ import { staticPlugin } from "@elysiajs/static";
 import { rateLimit } from "elysia-rate-limit";
 import { SQL } from "bun";
 import jwt from "jsonwebtoken";
+import { logEvent } from "./logger";
 
 // --- Database Connection ---
 const mysql = new SQL({
@@ -108,6 +109,25 @@ function requireAuth(requiredRole?: string) {
 }
 
 const app = new Elysia()
+  .onError(({ code, error, set }) => {
+    if (code === 'VALIDATION' && typeof (error as any).all !== 'undefined') {
+      set.status = 400;
+      return { error: 'Validation Error', details: (error as any).all };
+    }
+    if (code === 'NOT_FOUND') {
+      set.status = 404;
+      return { error: 'Not Found' };
+    }
+    
+    // Fallback for internal errors
+    set.status = 500;
+    if (process.env.NODE_ENV === "development") {
+      const errObj = error as Error;
+      return { error: errObj.message || String(error), stack: errObj.stack };
+    } else {
+      return { error: "Internal Server Error" };
+    }
+  })
   // anti-brute force, idk why its being marked as wrong but it just works trust me
   .use(rateLimit())
   // CORS headers for frontend requests (secure configuration)
@@ -203,6 +223,7 @@ const app = new Elysia()
           await mysql`INSERT INTO users (first_name, last_name, email, phone_number, password_hash, profile_photo_path)
             VALUES (${firstName}, ${lastName}, ${email}, ${phone}, ${passHash}, ${photoPath})`;
 
+          logEvent("AUTH", `User registered directly via API signature: ${email}`);
           return { success: true, message: "User registered." };
         },
         {
@@ -228,6 +249,7 @@ const app = new Elysia()
 
           if (!user) {
             set.status = 401;
+            logEvent("AUTH", `Failed login attempt (unrecognized user): ${body.email}`);
             return { error: "Invalid credentials" };
           }
 
@@ -237,6 +259,7 @@ const app = new Elysia()
           );
           if (!isMatch) {
             set.status = 401;
+            logEvent("AUTH", `Failed login attempt (bad password) for user ID: ${user.id}`, user.id);
             return { error: "Invalid credentials" };
           }
 
@@ -263,6 +286,7 @@ const app = new Elysia()
               process.env.NODE_ENV === "development" ? "localhost" : undefined,
           });
 
+          logEvent("AUTH", `Successful login.`, user.id);
           // Return safe user info (exclude password!)
           return {
             id: user.id,
@@ -284,6 +308,7 @@ const app = new Elysia()
       // --- 3. Logout ---
       .post("/logout", ({ cookie, set }) => {
         cookie.token.remove();
+        logEvent("AUTH", "Cookie removed (Logout)");
         return { success: true, message: "Logged out successfully" };
       })
 
@@ -353,6 +378,7 @@ const app = new Elysia()
           // Update can_post permission
           await mysql`UPDATE users SET can_post = ${can_post} WHERE id = ${userId}`;
 
+          logEvent("ADMIN", `Admin toggled can_post to ${can_post} for user ID: ${userId}`);
           return {
             success: true,
             message: `User ${can_post ? "can now post" : "can no longer post"}`,
@@ -397,6 +423,7 @@ const app = new Elysia()
         // Delete user
         await mysql`DELETE FROM users WHERE id = ${userId}`;
 
+        logEvent("ADMIN", `Admin permanently deleted user ID: ${userId}`);
         return { success: true, message: "User deleted successfully" };
       })
 
@@ -469,7 +496,7 @@ const app = new Elysia()
           let decoded: any;
           try {
             const jwt2 = await import("jsonwebtoken");
-            decoded = jwt2.default.verify(token, JWT_SECRET) as any;
+            decoded = jwt2.default.verify(String(token), JWT_SECRET) as any;
           } catch {
             set.status = 401;
             return { error: "Invalid token" };
@@ -496,6 +523,7 @@ const app = new Elysia()
             VALUES (${category_id}, ${decoded.userId}, ${title}, ${content}, ${priority_level ?? 1}, ${hours_invested ?? 0})
           `;
 
+          logEvent("TRANSACTION", `New post created: ${title}`, decoded.userId);
           return { success: true, postId: result.insertId ?? null };
         },
         {
@@ -715,6 +743,7 @@ const app = new Elysia()
         }
 
         await mysql`DELETE FROM posts WHERE id = ${postId}`;
+        logEvent("TRANSACTION", `Post deleted: ID ${postId}`, auth.userId);
         return { success: true };
       })
 
@@ -736,6 +765,7 @@ const app = new Elysia()
           }
 
           await mysql`UPDATE posts SET is_pinned = ${is_pinned} WHERE id = ${postId}`;
+          logEvent("ADMIN", `Admin ${is_pinned ? "pinned" : "unpinned"} post ID: ${postId}`);
           return { success: true, message: `Post ${is_pinned ? "pinned" : "unpinned"} successfully` };
         },
         {
